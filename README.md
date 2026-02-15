@@ -1,6 +1,6 @@
 # mcp_api
 
-一个支持前后端的 Python 工程模板：
+一个支持前后端的 Python 工程：
 - 后端：FastAPI
 - 前端：Jinja2 模板 + 静态资源（CSS/JS）
 
