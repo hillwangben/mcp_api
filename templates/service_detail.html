@@ -1,0 +1,309 @@
+{% extends "base.html" %}
+
+{% block title %}服务详情 - MCP Gateway{% endblock %}
+{% block page_title %}服务详情{% endblock %}
+
+{% block content %}
+<!-- 服务信息卡片 -->
+<div class="card" id="serviceInfo">
+    <div class="card-header">
+        <h2><i class="fas fa-cube"></i> <span id="serviceName">加载中...</span></h2>
+        <div class="header-actions">
+            <span class="badge badge-status" id="serviceStatus">-</span>
+        </div>
+    </div>
+    <div class="card-body">
+        <div class="info-grid">
+            <div class="info-item">
+                <span class="info-label">ID</span>
+                <span class="info-value" id="serviceIdDisplay">-</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">版本</span>
+                <span class="info-value" id="serviceVersion">-</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">部署类型</span>
+                <span class="info-value" id="deploymentType">-</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">传输类型</span>
+                <span class="info-value" id="transportType">-</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">创建时间</span>
+                <span class="info-value" id="createdAt">-</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">更新时间</span>
+                <span class="info-value" id="updatedAt">-</span>
+            </div>
+        </div>
+
+        <div class="info-section">
+            <h4>描述</h4>
+            <p id="serviceDescription" class="text-muted">-</p>
+        </div>
+
+        <div class="info-section" id="connectionConfig">
+            <h4>连接配置</h4>
+            <div class="info-grid">
+                <div class="info-item">
+                    <span class="info-label">命令</span>
+                    <span class="info-value" id="serviceCommand">-</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">端口</span>
+                    <span class="info-value" id="servicePort">-</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">URL</span>
+                    <span class="info-value" id="serviceUrl">-</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="action-bar">
+            <button class="btn btn-success" id="startBtn" onclick="startService()">
+                <i class="fas fa-play"></i> 启动
+            </button>
+            <button class="btn btn-warning" id="stopBtn" onclick="stopService()">
+                <i class="fas fa-stop"></i> 停止
+            </button>
+            <button class="btn btn-info" onclick="restartService()">
+                <i class="fas fa-sync"></i> 重启
+            </button>
+            <button class="btn btn-secondary" onclick="testService()">
+                <i class="fas fa-vial"></i> 测试连接
+            </button>
+            <button class="btn btn-danger" onclick="deleteService()">
+                <i class="fas fa-trash"></i> 删除
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- 健康状态 -->
+<div class="card" id="healthCard">
+    <div class="card-header">
+        <h3><i class="fas fa-heartbeat"></i> 健康状态</h3>
+    </div>
+    <div class="card-body">
+        <div class="health-status" id="healthStatus">
+            <div class="loading">加载中...</div>
+        </div>
+    </div>
+</div>
+
+<!-- 日志 -->
+<div class="card">
+    <div class="card-header">
+        <h3><i class="fas fa-file-alt"></i> 运行日志</h3>
+        <a href="/logs?service_id={{ service_id }}" class="btn btn-sm btn-secondary">查看全部</a>
+    </div>
+    <div class="card-body">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>时间</th>
+                    <th>类型</th>
+                    <th>消息</th>
+                </tr>
+            </thead>
+            <tbody id="serviceLogs">
+                <tr>
+                    <td colspan="3" class="text-center">加载中...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<a href="/services" class="btn btn-secondary back-btn">
+    <i class="fas fa-arrow-left"></i> 返回服务列表
+</a>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const serviceId = {{ service_id }};
+
+    // 加载服务详情
+    async function loadServiceDetail() {
+        try {
+            const service = await fetchAPI(`/api/services/${serviceId}`);
+            document.getElementById('serviceName').textContent = service.name;
+            document.getElementById('serviceIdDisplay').textContent = service.id;
+            document.getElementById('serviceVersion').textContent = service.version;
+            document.getElementById('deploymentType').textContent = service.deployment_type;
+            document.getElementById('transportType').textContent = service.transport_type;
+            document.getElementById('createdAt').textContent = formatDate(service.created_at);
+            document.getElementById('updatedAt').textContent = formatDate(service.updated_at);
+            document.getElementById('serviceDescription').textContent = service.description || '无描述';
+            document.getElementById('serviceCommand').textContent = service.command || '-';
+            document.getElementById('servicePort').textContent = service.port || '-';
+            document.getElementById('serviceUrl').textContent = service.url || '-';
+
+            const statusBadge = document.getElementById('serviceStatus');
+            statusBadge.textContent = service.status;
+            statusBadge.className = `badge badge-status badge-${service.status}`;
+
+            // 根据状态显示/隐藏按钮
+            updateActionButtons(service.status);
+        } catch (error) {
+            showNotification('加载服务详情失败', 'error');
+        }
+    }
+
+    // 加载服务状态
+    async function loadServiceStatus() {
+        try {
+            const status = await fetchAPI(`/api/services/${serviceId}/status`);
+            const healthDiv = document.getElementById('healthStatus');
+
+            let uptimeText = status.uptime_seconds ? formatDuration(status.uptime_seconds) : '未运行';
+
+            healthDiv.innerHTML = `
+                <div class="health-item">
+                    <span class="health-label">当前状态</span>
+                    <span class="badge badge-${status.status}">${status.status}</span>
+                </div>
+                <div class="health-item">
+                    <span class="health-label">运行时间</span>
+                    <span>${uptimeText}</span>
+                </div>
+                <div class="health-item">
+                    <span class="health-label">最后在线</span>
+                    <span>${status.last_online_at ? formatDate(status.last_online_at) : '-'}</span>
+                </div>
+                ${status.health_check ? `
+                <div class="health-item">
+                    <span class="health-label">健康检查</span>
+                    <pre>${JSON.stringify(status.health_check, null, 2)}</pre>
+                </div>
+                ` : ''}
+            `;
+        } catch (error) {
+            document.getElementById('healthStatus').innerHTML = '<div class="text-error">获取状态失败</div>';
+        }
+    }
+
+    // 加载服务日志
+    async function loadServiceLogs() {
+        try {
+            const data = await fetchAPI(`/api/services/${serviceId}/logs?page_size=10`);
+            const tbody = document.getElementById('serviceLogs');
+            if (data.items.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="3" class="text-center text-muted">暂无日志</td></tr>';
+                return;
+            }
+            tbody.innerHTML = data.items.map(log => `
+                <tr>
+                    <td>${formatDate(log.created_at)}</td>
+                    <td><span class="badge badge-${log.log_type}">${log.log_type}</span></td>
+                    <td>${escapeHtml(log.message)}</td>
+                </tr>
+            `).join('');
+        } catch (error) {
+            console.error('加载日志失败:', error);
+        }
+    }
+
+    // 更新操作按钮
+    function updateActionButtons(status) {
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+
+        if (status === 'online') {
+            startBtn.style.display = 'none';
+            stopBtn.style.display = 'inline-flex';
+        } else {
+            startBtn.style.display = 'inline-flex';
+            stopBtn.style.display = 'none';
+        }
+    }
+
+    // 启动服务
+    async function startService() {
+        try {
+            await fetchAPI(`/api/services/${serviceId}/start`, { method: 'POST' });
+            showNotification('服务启动中', 'success');
+            setTimeout(() => {
+                loadServiceDetail();
+                loadServiceStatus();
+            }, 1000);
+        } catch (error) {
+            showNotification(error.message, 'error');
+        }
+    }
+
+    // 停止服务
+    async function stopService() {
+        if (!confirm('确定要停止该服务吗？')) return;
+        try {
+            await fetchAPI(`/api/services/${serviceId}/stop`, { method: 'POST' });
+            showNotification('服务已停止', 'success');
+            setTimeout(() => {
+                loadServiceDetail();
+                loadServiceStatus();
+            }, 1000);
+        } catch (error) {
+            showNotification(error.message, 'error');
+        }
+    }
+
+    // 重启服务
+    async function restartService() {
+        try {
+            await fetchAPI(`/api/services/${serviceId}/restart`, { method: 'POST' });
+            showNotification('服务重启中', 'success');
+            setTimeout(() => {
+                loadServiceDetail();
+                loadServiceStatus();
+            }, 2000);
+        } catch (error) {
+            showNotification(error.message, 'error');
+        }
+    }
+
+    // 测试服务
+    async function testService() {
+        try {
+            const result = await fetchAPI(`/api/services/${serviceId}/test`, { method: 'POST' });
+            if (result.success) {
+                showNotification(`连接测试成功: ${result.message} (${result.latency_ms}ms)`, 'success');
+            } else {
+                showNotification(`连接测试失败: ${result.message}`, 'warning');
+            }
+        } catch (error) {
+            showNotification(error.message, 'error');
+        }
+    }
+
+    // 删除服务
+    async function deleteService() {
+        const name = document.getElementById('serviceName').textContent;
+        if (!confirm(`确定要删除服务 "${name}" 吗？`)) return;
+        try {
+            await fetchAPI(`/api/services/${serviceId}`, { method: 'DELETE' });
+            showNotification('服务已删除', 'success');
+            setTimeout(() => window.location.href = '/services', 500);
+        } catch (error) {
+            showNotification(error.message, 'error');
+        }
+    }
+
+    // 初始化
+    document.addEventListener('DOMContentLoaded', () => {
+        loadServiceDetail();
+        loadServiceStatus();
+        loadServiceLogs();
+
+        // 自动刷新状态
+        setInterval(() => {
+            loadServiceStatus();
+            loadServiceLogs();
+        }, 10000);
+    });
+</script>
+{% endblock %}

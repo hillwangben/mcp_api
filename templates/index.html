@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+
+{% block title %}仪表板 - MCP Gateway{% endblock %}
+{% block page_title %}仪表板{% endblock %}
+
+{% block content %}
+<!-- 统计卡片 -->
+<div class="stats-grid">
+    <div class="stat-card">
+        <div class="stat-icon bg-blue">
+            <i class="fas fa-cube"></i>
+        </div>
+        <div class="stat-info">
+            <span class="stat-value" id="totalServices">-</span>
+            <span class="stat-label">总服务数</span>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon bg-green">
+            <i class="fas fa-check-circle"></i>
+        </div>
+        <div class="stat-info">
+            <span class="stat-value" id="onlineServices">-</span>
+            <span class="stat-label">在线服务</span>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon bg-orange">
+            <i class="fas fa-pause-circle"></i>
+        </div>
+        <div class="stat-info">
+            <span class="stat-value" id="offlineServices">-</span>
+            <span class="stat-label">离线服务</span>
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon bg-red">
+            <i class="fas fa-exclamation-circle"></i>
+        </div>
+        <div class="stat-info">
+            <span class="stat-value" id="errorServices">-</span>
+            <span class="stat-label">异常服务</span>
+        </div>
+    </div>
+</div>
+
+<!-- 快捷操作 -->
+<div class="card">
+    <div class="card-header">
+        <h2><i class="fas fa-bolt"></i> 快捷操作</h2>
+    </div>
+    <div class="card-body">
+        <div class="quick-actions">
+            <a href="/services" class="action-card">
+                <i class="fas fa-plus"></i>
+                <span>注册服务</span>
+            </a>
+            <a href="/logs" class="action-card">
+                <i class="fas fa-search"></i>
+                <span>查看日志</span>
+            </a>
+        </div>
+    </div>
+</div>
+
+<!-- 最近日志 -->
+<div class="card">
+    <div class="card-header">
+        <h2><i class="fas fa-history"></i> 最近日志</h2>
+        <a href="/logs" class="btn btn-sm btn-secondary">查看全部</a>
+    </div>
+    <div class="card-body">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>时间</th>
+                    <th>服务</th>
+                    <th>类型</th>
+                    <th>消息</th>
+                </tr>
+            </thead>
+            <tbody id="recentLogs">
+                <tr>
+                    <td colspan="4" class="text-center">加载中...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // 加载仪表板数据
+    async function loadDashboard() {
+        try {
+            const stats = await fetchAPI('/api/monitor/stats');
+            document.getElementById('totalServices').textContent = stats.total_services;
+            document.getElementById('onlineServices').textContent = stats.online_services;
+            document.getElementById('offlineServices').textContent = stats.offline_services;
+            document.getElementById('errorServices').textContent = stats.error_services;
+        } catch (error) {
+            console.error('加载统计失败:', error);
+        }
+    }
+
+    // 加载最近日志
+    async function loadRecentLogs() {
+        try {
+            const data = await fetchAPI('/api/logs?page_size=5');
+            const tbody = document.getElementById('recentLogs');
+            if (data.items.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">暂无日志</td></tr>';
+                return;
+            }
+            tbody.innerHTML = data.items.map(log => `
+                <tr>
+                    <td>${formatDate(log.created_at)}</td>
+                    <td>服务 #${log.service_id}</td>
+                    <td><span class="badge badge-${log.log_type}">${log.log_type}</span></td>
+                    <td>${escapeHtml(log.message)}</td>
+                </tr>
+            `).join('');
+        } catch (error) {
+            console.error('加载日志失败:', error);
+        }
+    }
+
+    // 初始化
+    document.addEventListener('DOMContentLoaded', () => {
+        loadDashboard();
+        loadRecentLogs();
+    });
+</script>
+{% endblock %}

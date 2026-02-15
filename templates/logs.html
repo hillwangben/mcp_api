@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+
+{% block title %}日志管理 - MCP Gateway{% endblock %}
+{% block page_title %}日志管理{% endblock %}
+
+{% block content %}
+<!-- 工具栏 -->
+<div class="toolbar">
+    <div class="search-box">
+        <i class="fas fa-search"></i>
+        <input type="text" id="searchInput" placeholder="搜索日志内容...">
+    </div>
+
+    <div class="filter-group">
+        <select id="typeFilter">
+            <option value="">所有类型</option>
+            <option value="info">信息</option>
+            <option value="warning">警告</option>
+            <option value="error">错误</option>
+        </select>
+    </div>
+
+    <button class="btn btn-secondary" onclick="refreshLogs()">
+        <i class="fas fa-sync-alt"></i> 刷新
+    </button>
+</div>
+
+<!-- 日志列表 -->
+<div class="card">
+    <div class="card-body">
+        <table class="data-table" id="logsTable">
+            <thead>
+                <tr>
+                    <th>时间</th>
+                    <th>服务ID</th>
+                    <th>类型</th>
+                    <th>消息</th>
+                </tr>
+            </thead>
+            <tbody id="logsBody">
+                <tr>
+                    <td colspan="4" class="text-center">加载中...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    <div class="card-footer">
+        <div class="pagination" id="pagination">
+            <!-- 分页控件 -->
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let currentPage = 1;
+    let pageSize = 20;
+
+    // 获取URL参数
+    const urlParams = new URLSearchParams(window.location.search);
+    const filterServiceId = urlParams.get('service_id');
+
+    // 加载日志列表
+    async function loadLogs(page = 1) {
+        currentPage = page;
+        const logType = document.getElementById('typeFilter').value;
+
+        try {
+            let url = `/api/logs?page=${page}&page_size=${pageSize}`;
+            if (filterServiceId) url += `&service_id=${filterServiceId}`;
+            if (logType) url += `&log_type=${logType}`;
+
+            const data = await fetchAPI(url);
+            renderLogs(data.items);
+            renderPagination(data.total, page, pageSize);
+        } catch (error) {
+            showNotification('加载日志失败', 'error');
+        }
+    }
+
+    // 渲染日志列表
+    function renderLogs(logs) {
+        const tbody = document.getElementById('logsBody');
+        if (logs.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">暂无日志</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = logs.map(log => `
+            <tr>
+                <td>${formatDate(log.created_at)}</td>
+                <td>
+                    <a href="/services/${log.service_id}" class="link">服务 #${log.service_id}</a>
+                </td>
+                <td><span class="badge badge-${log.log_type}">${log.log_type}</span></td>
+                <td>${escapeHtml(log.message)}</td>
+            </tr>
+        `).join('');
+    }
+
+    // 渲染分页
+    function renderPagination(total, currentPage, pageSize) {
+        const totalPages = Math.ceil(total / pageSize);
+        const pagination = document.getElementById('pagination');
+
+        let html = `
+            <span class="pagination-info">共 ${total} 条</span>
+            <div class="pagination-btns">
+                <button class="btn btn-sm" onclick="loadLogs(${currentPage - 1})" ${currentPage <= 1 ? 'disabled' : ''}>
+                    <i class="fas fa-chevron-left"></i>
+                </button>
+                <span class="pagination-current">${currentPage} / ${totalPages || 1}</span>
+                <button class="btn btn-sm" onclick="loadLogs(${currentPage + 1})" ${currentPage >= totalPages ? 'disabled' : ''}>
+                    <i class="fas fa-chevron-right"></i>
+                </button>
+            </div>
+        `;
+        pagination.innerHTML = html;
+    }
+
+    // 刷新日志
+    function refreshLogs() {
+        loadLogs(currentPage);
+    }
+
+    // 事件监听
+    document.getElementById('typeFilter').addEventListener('change', () => loadLogs(1));
+
+    // 初始化
+    document.addEventListener('DOMContentLoaded', () => {
+        loadLogs();
+
+        // 自动刷新
+        setInterval(() => {
+            loadLogs(currentPage);
+        }, 30000);
+    });
+</script>
+{% endblock %}

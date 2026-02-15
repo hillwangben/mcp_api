@@ -1,0 +1,351 @@
+{% extends "base.html" %}
+
+{% block title %}服务管理 - MCP Gateway{% endblock %}
+{% block page_title %}服务管理{% endblock %}
+
+{% block content %}
+<!-- 工具栏 -->
+<div class="toolbar">
+    <div class="search-box">
+        <i class="fas fa-search"></i>
+        <input type="text" id="searchInput" placeholder="搜索服务名称...">
+    </div>
+    <div class="filter-group">
+        <select id="statusFilter">
+            <option value="">所有状态</option>
+            <option value="online">在线</option>
+            <option value="offline">离线</option>
+            <option value="error">异常</option>
+            <option value="deploying">部署中</option>
+        </select>
+        <select id="typeFilter">
+            <option value="">所有类型</option>
+            <option value="docker">Docker</option>
+            <option value="sandbox">沙箱</option>
+            <option value="process">进程</option>
+        </select>
+    </div>
+    <button class="btn btn-primary" onclick="showCreateModal()">
+        <i class="fas fa-plus"></i> 注册服务
+    </button>
+</div>
+
+<!-- 服务列表 -->
+<div class="card">
+    <div class="card-body">
+        <table class="data-table" id="servicesTable">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>名称</th>
+                    <th>版本</th>
+                    <th>部署类型</th>
+                    <th>传输类型</th>
+                    <th>状态</th>
+                    <th>创建时间</th>
+                    <th>操作</th>
+                </tr>
+            </thead>
+            <tbody id="servicesBody">
+                <tr>
+                    <td colspan="8" class="text-center">加载中...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    <div class="card-footer">
+        <div class="pagination" id="pagination">
+            <!-- 分页控件 -->
+        </div>
+    </div>
+</div>
+
+<!-- 创建/编辑服务模态框 -->
+<div class="modal" id="serviceModal">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 id="modalTitle">注册服务</h3>
+                <button class="btn-close" onclick="hideModal()">&times;</button>
+            </div>
+            <form id="serviceForm">
+                <div class="modal-body">
+                    <input type="hidden" id="serviceId">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>服务名称 *</label>
+                            <input type="text" id="name" required maxlength="255">
+                        </div>
+                        <div class="form-group">
+                            <label>版本</label>
+                            <input type="text" id="version" value="1.0.0" maxlength="50">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>描述</label>
+                        <textarea id="description" rows="2"></textarea>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>部署类型</label>
+                            <select id="deploymentType">
+                                <option value="process">进程</option>
+                                <option value="docker">Docker</option>
+                                <option value="sandbox">沙箱</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>传输类型</label>
+                            <select id="transportType">
+                                <option value="stdio">stdio</option>
+                                <option value="sse">SSE</option>
+                                <option value="http">HTTP</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-row" id="commandRow">
+                        <div class="form-group">
+                            <label>启动命令</label>
+                            <input type="text" id="command" placeholder="例如: python, node">
+                        </div>
+                        <div class="form-group">
+                            <label>端口</label>
+                            <input type="number" id="port" min="1" max="65535" placeholder="可选">
+                        </div>
+                    </div>
+                    <div class="form-group" id="urlRow" style="display: none;">
+                        <label>服务URL</label>
+                        <input type="url" id="url" placeholder="http://localhost:8080">
+                    </div>
+                    <div class="form-group">
+                        <label>命令参数 (JSON)</label>
+                        <textarea id="args" rows="2" placeholder='["arg1", "arg2"]'></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label>环境变量 (JSON)</label>
+                        <textarea id="env" rows="2" placeholder='{"KEY": "value"}'></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="hideModal()">取消</button>
+                    <button type="submit" class="btn btn-primary">保存</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let currentPage = 1;
+    let pageSize = 20;
+
+    // 加载服务列表
+    async function loadServices(page = 1) {
+        currentPage = page;
+        const search = document.getElementById('searchInput').value;
+        const status = document.getElementById('statusFilter').value;
+        const type = document.getElementById('typeFilter').value;
+
+        try {
+            let url = `/api/services?page=${page}&page_size=${pageSize}`;
+            if (status) url += `&status=${status}`;
+            if (type) url += `&deployment_type=${type}`;
+            if (search) url += `&search=${encodeURIComponent(search)}`;
+
+            const data = await fetchAPI(url);
+            renderServices(data.items);
+            renderPagination(data.total, page, pageSize);
+        } catch (error) {
+            showNotification('加载服务列表失败', 'error');
+        }
+    }
+
+    // 渲染服务列表
+    function renderServices(services) {
+        const tbody = document.getElementById('servicesBody');
+        if (services.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-muted">暂无服务</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = services.map(s => `
+            <tr>
+                <td>${s.id}</td>
+                <td><strong>${escapeHtml(s.name)}</strong></td>
+                <td>${s.version}</td>
+                <td><span class="badge badge-type">${s.deployment_type}</span></td>
+                <td><span class="badge badge-type">${s.transport_type}</span></td>
+                <td><span class="badge badge-status badge-${s.status}">${s.status}</span></td>
+                <td>${formatDate(s.created_at)}</td>
+                <td>
+                    <div class="action-btns">
+                        ${s.status === 'offline' ?
+                            `<button class="btn btn-sm btn-success" onclick="startService(${s.id})" title="启动"><i class="fas fa-play"></i></button>` :
+                            `<button class="btn btn-sm btn-warning" onclick="stopService(${s.id})" title="停止"><i class="fas fa-stop"></i></button>`
+                        }
+                        <button class="btn btn-sm btn-info" onclick="testService(${s.id})" title="测试"><i class="fas fa-vial"></i></button>
+                        <a href="/services/${s.id}" class="btn btn-sm btn-secondary" title="详情"><i class="fas fa-eye"></i></a>
+                        <button class="btn btn-sm btn-danger" onclick="deleteService(${s.id}, '${escapeHtml(s.name)}')" title="删除"><i class="fas fa-trash"></i></button>
+                    </div>
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    // 渲染分页
+    function renderPagination(total, currentPage, pageSize) {
+        const totalPages = Math.ceil(total / pageSize);
+        const pagination = document.getElementById('pagination');
+
+        let html = `
+            <span class="pagination-info">共 ${total} 条</span>
+            <div class="pagination-btns">
+                <button class="btn btn-sm" onclick="loadServices(${currentPage - 1})" ${currentPage <= 1 ? 'disabled' : ''}>
+                    <i class="fas fa-chevron-left"></i>
+                </button>
+                <span class="pagination-current">${currentPage} / ${totalPages || 1}</span>
+                <button class="btn btn-sm" onclick="loadServices(${currentPage + 1})" ${currentPage >= totalPages ? 'disabled' : ''}>
+                    <i class="fas fa-chevron-right"></i>
+                </button>
+            </div>
+        `;
+        pagination.innerHTML = html;
+    }
+
+    // 显示创建模态框
+    function showCreateModal() {
+        document.getElementById('modalTitle').textContent = '注册服务';
+        document.getElementById('serviceForm').reset();
+        document.getElementById('serviceId').value = '';
+        document.getElementById('serviceModal').classList.add('show');
+    }
+
+    // 隐藏模态框
+    function hideModal() {
+        document.getElementById('serviceModal').classList.remove('show');
+    }
+
+    // 表单提交
+    document.getElementById('serviceForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        const serviceId = document.getElementById('serviceId').value;
+        const data = {
+            name: document.getElementById('name').value,
+            description: document.getElementById('description').value,
+            version: document.getElementById('version').value,
+            deployment_type: document.getElementById('deploymentType').value,
+            transport_type: document.getElementById('transportType').value,
+            command: document.getElementById('command').value || null,
+            port: document.getElementById('port').value ? parseInt(document.getElementById('port').value) : null,
+            url: document.getElementById('url').value || null,
+            args: parseJsonField('args'),
+            env: parseJsonField('env'),
+        };
+
+        try {
+            if (serviceId) {
+                await fetchAPI(`/api/services/${serviceId}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify(data),
+                });
+                showNotification('服务更新成功', 'success');
+            } else {
+                await fetchAPI('/api/services', {
+                    method: 'POST',
+                    body: JSON.stringify(data),
+                });
+                showNotification('服务注册成功', 'success');
+            }
+            hideModal();
+            loadServices(currentPage);
+        } catch (error) {
+            showNotification(error.message, 'error');
+        }
+    });
+
+    // 解析JSON字段
+    function parseJsonField(fieldId) {
+        const value = document.getElementById(fieldId).value.trim();
+        if (!value) return null;
+        try {
+            return JSON.parse(value);
+        } catch {
+            return null;
+        }
+    }
+
+    // 启动服务
+    async function startService(id) {
+        try {
+            await fetchAPI(`/api/services/${id}/start`, { method: 'POST' });
+            showNotification('服务启动中', 'success');
+            loadServices(currentPage);
+        } catch (error) {
+            showNotification(error.message, 'error');
+        }
+    }
+
+    // 停止服务
+    async function stopService(id) {
+        if (!confirm('确定要停止该服务吗？')) return;
+        try {
+            await fetchAPI(`/api/services/${id}/stop`, { method: 'POST' });
+            showNotification('服务已停止', 'success');
+            loadServices(currentPage);
+        } catch (error) {
+            showNotification(error.message, 'error');
+        }
+    }
+
+    // 测试服务
+    async function testService(id) {
+        try {
+            const result = await fetchAPI(`/api/services/${id}/test`, { method: 'POST' });
+            if (result.success) {
+                showNotification(`连接测试成功: ${result.message} (${result.latency_ms}ms)`, 'success');
+            } else {
+                showNotification(`连接测试失败: ${result.message}`, 'warning');
+            }
+        } catch (error) {
+            showNotification(error.message, 'error');
+        }
+    }
+
+    // 删除服务
+    async function deleteService(id, name) {
+        if (!confirm(`确定要删除服务 "${name}" 吗？`)) return;
+        try {
+            await fetchAPI(`/api/services/${id}`, { method: 'DELETE' });
+            showNotification('服务已删除', 'success');
+            loadServices(currentPage);
+        } catch (error) {
+            showNotification(error.message, 'error');
+        }
+    }
+
+    // 事件监听
+    document.getElementById('searchInput').addEventListener('input', debounce(() => loadServices(1), 300));
+    document.getElementById('statusFilter').addEventListener('change', () => loadServices(1));
+    document.getElementById('typeFilter').addEventListener('change', () => loadServices(1));
+
+    // 传输类型切换
+    document.getElementById('transportType').addEventListener('change', (e) => {
+        const type = e.target.value;
+        if (type === 'http') {
+            document.getElementById('urlRow').style.display = 'block';
+            document.getElementById('commandRow').style.display = 'none';
+        } else {
+            document.getElementById('urlRow').style.display = 'none';
+            document.getElementById('commandRow').style.display = 'flex';
+        }
+    });
+
+    // 初始化
+    document.addEventListener('DOMContentLoaded', () => {
+        loadServices();
+    });
+</script>
+{% endblock %}
